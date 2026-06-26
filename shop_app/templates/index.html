@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>Trae 自动化测试电商平台</title>
+    <!-- 引入 Vue 3 进行轻量级响应式开发 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f5f5f5; margin: 0; padding: 20px; }
+        #app { max-width: 800px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        h1 { color: #ff5000; text-align: center; } /* 淘宝橙 */
+        .nav { display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 2px solid #ff5000; padding-bottom: 10px; }
+        .nav button { background-color: white; border: 1px solid #ff5000; color: #ff5000; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        .nav button.active { background-color: #ff5000; color: white; }
+        .nav button:hover { background-color: #ff5000; color: white; transition: 0.3s; }
+        
+        .card { border: 1px solid #eee; padding: 15px; margin-bottom: 15px; border-radius: 4px; display: flex; justify-content: space-between; align-items: center; }
+        .card h3 { margin: 0 0 10px 0; color: #333; }
+        .price { color: #ff5000; font-size: 1.2em; font-weight: bold; }
+        .btn-action { background-color: #ff5000; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; }
+        .btn-action:hover { background-color: #e04400; }
+        
+        .empty-msg { text-align: center; color: #999; padding: 20px; }
+        .comment-box { margin-top: 10px; display: flex; gap: 10px; }
+        .comment-box input { flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+        
+        /* 为了自动化测试方便定位，增加了特定的 id 和 data-testid */
+    </style>
+</head>
+<body>
+    <div id="app">
+        <h1>Trae 电商靶场</h1>
+        
+        <!-- 导航栏 -->
+        <div class="nav">
+            <button id="nav-products" :class="{active: page==='products'}" @click="page='products'">首页商品</button>
+            <button id="nav-cart" :class="{active: page==='cart'}" @click="fetchCart(); page='cart'">购物车 ({{cart.length}})</button>
+            <button id="nav-orders" :class="{active: page==='orders'}" @click="fetchOrders(); page='orders'">我的订单</button>
+        </div>
+
+        <!-- 1. 商品列表页 -->
+        <div v-if="page==='products'" id="page-products">
+            <h2>商品列表</h2>
+            <div class="card" v-for="p in products" :key="p.id" :data-testid="'product-'+p.id">
+                <div>
+                    <h3>{{p.name}}</h3>
+                    <p style="color: #666; font-size: 0.9em;">{{p.desc}}</p>
+                    <div class="price">¥{{p.price}}</div>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 10px;">
+                    <button class="btn-action" :id="'add-cart-'+p.id" @click="addToCart(p.id)">加入购物车</button>
+                    <button style="background-color: #fff; color: #ff5000; border: 1px solid #ff5000;" :id="'view-comments-'+p.id" @click="viewComments(p.id)">查看评论</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. 购物车页 -->
+        <div v-if="page==='cart'" id="page-cart">
+            <h2>购物车</h2>
+            <div v-if="cart.length===0" class="empty-msg">购物车空空如也，去逛逛吧~</div>
+            <div class="card" v-for="(c, index) in cart" :key="index">
+                <div>商品 ID: <strong>{{c.product_id}}</strong></div>
+                <div>数量: <strong>{{c.quantity}}</strong></div>
+            </div>
+            <div style="text-align: right; margin-top: 20px;" v-if="cart.length>0">
+                <button class="btn-action" id="btn-checkout" @click="createOrder" style="font-size: 1.1em; padding: 10px 30px;">结算下单</button>
+            </div>
+        </div>
+
+        <!-- 3. 订单列表页 -->
+        <div v-if="page==='orders'" id="page-orders">
+            <h2>我的订单</h2>
+            <div v-if="orders.length===0" class="empty-msg">暂无订单</div>
+            <div class="card" style="flex-direction: column; align-items: flex-start;" v-for="o in orders" :key="o.order_id" :data-testid="'order-'+o.order_id">
+                <div style="width: 100%; display: flex; justify-content: space-between; margin-bottom: 10px;">
+                    <strong>订单号: {{o.order_id}}</strong>
+                    <span :id="'status-'+o.order_id" :style="{color: o.status==='paid' ? 'green' : 'red', fontWeight: 'bold'}">
+                        {{ o.status === 'paid' ? '已付款' : '待付款' }}
+                    </span>
+                </div>
+                
+                <div style="width: 100%; text-align: right;">
+                    <button class="btn-action" :id="'btn-pay-'+o.order_id" v-if="o.status==='pending'" @click="payOrder(o.order_id)">立即付款</button>
+                </div>
+
+                <!-- 付款后可以写评论 -->
+                <div v-if="o.status==='paid'" class="comment-box" style="width: 100%;">
+                    <input :id="'input-comment-'+o.order_id" v-model="commentInputs[o.order_id]" placeholder="商品怎么样？写点评价吧...">
+                    <button class="btn-action" :id="'btn-submit-comment-'+o.order_id" @click="submitComment(o.items[0].product_id, o.order_id)">提交评论</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. 评论弹窗/页面 -->
+        <div v-if="page==='comments'" id="page-comments">
+            <h2>商品评价</h2>
+            <button class="btn-action" style="margin-bottom: 15px;" @click="page='products'">返回商品列表</button>
+            <div v-if="comments.length===0" class="empty-msg">暂无评价</div>
+            <div class="card" v-for="(c, idx) in comments" :key="idx" style="background-color: #f9f9f9; border: none;">
+                <div>🗣️ 匿名用户：<br><span style="color: #444; margin-top: 5px; display: inline-block;">{{c.content}}</span></div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+        createApp({
+            data() {
+                return {
+                    page: 'products',
+                    products: [],
+                    cart: [],
+                    orders: [],
+                    comments: [],
+                    commentInputs: {} // 记录每个订单对应的评论输入框内容
+                }
+            },
+            mounted() {
+                this.fetchProducts();
+            },
+            methods: {
+                async fetchProducts() {
+                    const res = await fetch('/api/products').then(r=>r.json());
+                    this.products = res.data;
+                },
+                async addToCart(id) {
+                    await fetch('/api/cart', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({product_id: id, quantity: 1})
+                    });
+                    // 更新购物车数量
+                    const res = await fetch('/api/cart').then(r=>r.json());
+                    this.cart = res.data;
+                    alert('商品已成功加入购物车！');
+                },
+                async fetchCart() {
+                    const res = await fetch('/api/cart').then(r=>r.json());
+                    this.cart = res.data;
+                },
+                async createOrder() {
+                    const res = await fetch('/api/order', {method: 'POST'}).then(r=>r.json());
+                    if(res.code === 0) {
+                        alert('下单成功，订单号: ' + res.data.order_id);
+                        this.cart = [];
+                        this.fetchOrders();
+                        this.page = 'orders';
+                    }
+                },
+                async fetchOrders() {
+                    const res = await fetch('/api/orders').then(r=>r.json());
+                    this.orders = res.data;
+                },
+                async payOrder(orderId) {
+                    const res = await fetch(`/api/pay?order_id=${orderId}`, {method: 'POST'}).then(r=>r.json());
+                    if(res.code === 0) {
+                        alert('付款成功！');
+                        this.fetchOrders();
+                    }
+                },
+                async submitComment(productId, orderId) {
+                    const content = this.commentInputs[orderId];
+                    if(!content) {
+                        alert("评论内容不能为空！");
+                        return;
+                    }
+                    await fetch('/api/comments', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({product_id: productId, content: content})
+                    });
+                    alert('评价发表成功！');
+                    this.commentInputs[orderId] = ''; // 清空输入框
+                },
+                async viewComments(productId) {
+                    const res = await fetch(`/api/comments/${productId}`).then(r=>r.json());
+                    this.comments = res.data;
+                    this.page = 'comments';
+                }
+            }
+        }).mount('#app')
+    </script>
+</body>
+</html>

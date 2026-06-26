@@ -1,0 +1,13 @@
+# 运行环境配置 (支持多环境切换：test, pre, prod 等)
+env: "test"
+
+# 各环境的具体配置参数
+test:
+  api_base_url: "http://127.0.0.1:8000"          # 指向本地的被测商城系统
+  ui_base_url: "http://127.0.0.1:8000"           # 指向本地的被测商城系统
+  timeout: 10                                  # 全局超时时间(秒)
+
+prod:
+  api_base_url: "https://api.example.com"
+  ui_base_url: "https://www.example.com"
+  timeout: 15

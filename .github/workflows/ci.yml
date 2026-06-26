@@ -1,0 +1,54 @@
+name: Automated Tests CI
+
+on:
+  push:
+    branches: [ main, master ]
+  schedule:
+    # 定时任务：每天凌晨 2:00 (UTC时间为 18:00) 自动执行
+    - cron: '0 18 * * *'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v3
+
+    - name: Set up Python 3.10
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.10'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        # 安装 Playwright 所需的浏览器
+        playwright install chromium
+
+    - name: Start Mock Shop Server
+      run: |
+        # 在后台启动被测电商系统
+        uvicorn shop_app.main:app --host 127.0.0.1 --port 8000 &
+        # 等待服务启动
+        sleep 5 
+
+    - name: Run Pytest
+      run: |
+        # 运行测试并生成 allure 结果
+        pytest --alluredir=reports/allure-results
+
+    - name: Generate Allure Report
+      uses: simple-elf/allure-report-action@master
+      if: always()
+      with:
+        allure_results: reports/allure-results
+        allure_history: allure-history
+
+    - name: Deploy Allure Report to GitHub Pages
+      uses: peaceiris/actions-gh-pages@v3
+      if: always()
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_dir: allure-history
